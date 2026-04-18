@@ -48,12 +48,25 @@ def _first_existing(*paths):
     return None
 
 
+def safe_entity(parent=None, model=None, fallback=None, **kwargs):
+    """Create an Entity; if loading model fails (e.g. unsupported glTF
+    features like skinned meshes), create the fallback entity instead.
+    fallback is a callable that returns an Entity."""
+    try:
+        return Entity(parent=parent, model=model, **kwargs)
+    except Exception as e:
+        print(f'[asset] failed to load {model!r}: {e}')
+        if fallback is not None:
+            return fallback()
+        return Entity(parent=parent, model='cube',
+                      color=color.rgb(0.5, 0.5, 0.5), **kwargs)
+
+
 MODEL = {
-    'player': _first_existing(
-        'assets/characters/character-male-a.glb',
-        'assets/characters/character-male-b.glb',
-        'assets/characters/character-female-a.glb',
-    ),
+    # Kenney character GLBs are rigged (skinned meshes); Ursina's gltf
+    # loader crashes on those. Keep None so we fall back to the blocky
+    # player. Replace with an OBJ/static GLB if you want a human model.
+    'player': None,
     'post_office': _first_existing('assets/buildings/building-a.glb'),
     'houses': [p for p in [
         _first_existing('assets/buildings/building-type-a.glb'),
@@ -164,10 +177,15 @@ class Building(Entity):
         self.is_post_office = is_post_office
         self.footprint = footprint  # (x_extent, z_extent)
 
+        loaded = False
         if model_path:
-            Entity(parent=self, model=model_path, scale=model_scale,
-                   position=(0, 0, 0), collider='box')
-        else:
+            try:
+                Entity(parent=self, model=model_path, scale=model_scale,
+                       position=(0, 0, 0), collider='box')
+                loaded = True
+            except Exception as e:
+                print(f'[asset] building {model_path!r} failed: {e}')
+        if not loaded:
             self._build_fallback(
                 wall_color or C_HOUSE_WALLS[0],
                 roof_color or C_HOUSE_ROOFS[0],
@@ -267,10 +285,14 @@ def make_tree(x, z):
     tree_models = MODEL['trees']
     if tree_models:
         mp = random.choice(tree_models)
-        Entity(model=mp, scale=random.uniform(3.5, 5),
-               rotation_y=random.uniform(0, 360),
-               position=(x, 0, z), collider='box')
-    else:
+        try:
+            Entity(model=mp, scale=random.uniform(3.5, 5),
+                   rotation_y=random.uniform(0, 360),
+                   position=(x, 0, z), collider='box')
+            return
+        except Exception as e:
+            print(f'[asset] tree {mp!r} failed: {e}')
+    if True:
         parent = Entity(position=(x, 0, z))
         Entity(parent=parent, model='cube', color=C_TREE_TRUNK,
                scale=(0.6, 2, 0.6), position=(0, 1, 0), collider='box')
@@ -396,7 +418,10 @@ def spawn_held_item(item):
     name, col, scl, payout, weight, model_scale = item
     mp = ITEM_MODEL.get(name)
     if mp:
-        return Entity(model=mp, scale=model_scale)
+        try:
+            return Entity(model=mp, scale=model_scale)
+        except Exception as e:
+            print(f'[asset] item {mp!r} failed: {e}')
     return Entity(model='cube', color=col, scale=scl)
 
 
